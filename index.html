@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Говорящий Иисус</title>
+<style>
+  body{margin:0;font-family:'Segoe UI',sans-serif;background:radial-gradient(circle at 50% 20%,#1a2a4a,#05070f 70%);color:#e6f1ff;min-height:100vh;display:flex;flex-direction:column;align-items:center}
+  h1{margin:20px 0 4px;font-size:1.4rem;background:linear-gradient(90deg,#ffd700,#fff,#ffd700);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:#8aa0c0;font-size:.8rem;margin-bottom:16px}
+  .face{position:relative;width:200px;height:200px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#fff8e1,#d4a373 60%,#8b5e3c);box-shadow:0 0 50px rgba(255,215,0,.5),inset 0 0 30px rgba(139,94,60,.6);transition:box-shadow .3s}
+  .face.speaking{animation:speak .6s infinite alternate}
+  .face.listening{box-shadow:0 0 70px rgba(0,255,157,.8)}
+  @keyframes speak{from{box-shadow:0 0 50px rgba(255,215,0,.5)}to{box-shadow:0 0 90px rgba(255,215,0,.95)}}
+  .eyes{position:absolute;top:70px;left:50px;display:flex;gap:40px}
+  .eye{width:16px;height:16px;border-radius:50%;background:#3b2a1a}
+  .mouth{position:absolute;bottom:50px;left:50%;transform:translateX(-50%);width:50px;height:8px;border-radius:0 0 25px 25px;background:#3b2a1a;transition:height .15s}
+  .face.speaking .mouth{height:22px}
+  .hair{position:absolute;top:-10px;left:20px;width:160px;height:70px;border-radius:80px 80px 0 0;background:linear-gradient(180deg,#5a3a1a,#3b2a1a);opacity:.9}
+  .controls{display:flex;gap:12px;margin:20px 0}
+  button{padding:14px 28px;border-radius:50px;border:none;font-weight:700;font-size:.9rem;cursor:pointer;transition:transform .15s}
+  button:hover{transform:scale(1.05)}
+  #micBtn{background:linear-gradient(135deg,#00ff9d,#00b3ff);color:#001018;box-shadow:0 0 25px rgba(0,255,157,.5)}
+  #micBtn.active{background:linear-gradient(135deg,#ff3b3b,#ff7a00);color:#fff;box-shadow:0 0 30px rgba(255,59,59,.7)}
+  #stopBtn{background:#1a2a4a;color:#e6f1ff;border:1px solid #00e5ff}
+  .chat{width:min(600px,92vw);height:300px;overflow-y:auto;background:#0a1224;border:1px solid rgba(0,229,255,.2);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+  .msg{padding:10px 14px;border-radius:14px;max-width:85%;font-size:.88rem;line-height:1.4}
+  .msg.user{align-self:flex-end;background:linear-gradient(135deg,#00e5ff,#7c4dff);color:#001018}
+  .msg.jesus{align-self:flex-start;background:#182a4a;border-left:3px solid #ffd700}
+  .status{font-size:.75rem;color:#8aa0c0;margin-top:8px;text-align:center}
+</style>
+</head>
+<body>
+  <h1>✨ Говорящий Иисус ✨</h1>
+  <div class="sub">Нажмите микрофон и говорите</div>
+
+  <div class="face" id="face">
+    <div class="hair"></div>
+    <div class="eyes"><div class="eye"></div><div class="eye"></div></div>
+    <div class="mouth"></div>
+  </div>
+
+  <div class="controls">
+    <button id="micBtn">🎤 Слушать</button>
+    <button id="stopBtn">⏹ Стоп</button>
+  </div>
+
+  <div class="chat" id="chat"></div>
+  <div class="status" id="status">Готов слушать...</div>
+
+<script>
+const face = document.getElementById('face');
+const chat = document.getElementById('chat');
+const statusEl = document.getElementById('status');
+const micBtn = document.getElementById('micBtn');
+const history = [];
+let recognition, isListening = false;
+
+function addMsg(text, who){
+  const div = document.createElement('div');
+  div.className = 'msg ' + who;
+  div.textContent = text;
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+function speak(text){
+  if(!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = 'ru-RU'; utter.pitch = 0.85; utter.rate = 0.95;
+  utter.onstart = ()=>{ face.classList.add('speaking'); statusEl.textContent = 'Иисус говорит...'; };
+  utter.onend = ()=>{ face.classList.remove('speaking'); statusEl.textContent = 'Готов слушать...'; };
+  speechSynthesis.speak(utter);
+}
+
+async function respond(userText){
+  statusEl.textContent = 'Иисус размышляет...';
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: userText, history })
+    });
+    const data = await res.json();
+    if (data.error) throw new Error(data.error);
+    history.push({ role: 'user', content: userText });
+    history.push({ role: 'assistant', content: data.reply });
+    addMsg(data.reply, 'jesus');
+    speak(data.reply);
+  } catch (e) {
+    statusEl.textContent = 'Ошибка: ' + e.message;
+    addMsg('Прости, чадо, связь прервалась. Попробуй ещё раз.', 'jesus');
+  }
+}
+
+function initRecognition(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if(!SR){ statusEl.textContent = 'Распознавание речи не поддерживается'; return null; }
+  const rec = new SR();
+  rec.lang = 'ru-RU'; rec.continuous = false; rec.interimResults = false;
+  rec.onstart = ()=>{ isListening = true; micBtn.classList.add('active'); micBtn.textContent='🔴 Слушаю...'; face.classList.add('listening'); statusEl.textContent='Говорите...'; };
+  rec.onresult = (e)=>{ const text = e.results[0][0].transcript; addMsg(text,'user'); respond(text); };
+  rec.onerror = (e)=>{ statusEl.textContent = 'Ошибка: ' + e.error; };
+  rec.onend = ()=>{ isListening=false; micBtn.classList.remove('active'); micBtn.textContent='🎤 Слушать'; face.classList.remove('listening'); };
+  return rec;
+}
+
+micBtn.addEventListener('click', ()=>{
+  if(!recognition) recognition = initRecognition();
+  if(!recognition) return;
+  if(isListening) recognition.stop();
+  else { try { recognition.start(); } catch(e){} }
+});
+
+document.getElementById('stopBtn').addEventListener('click', ()=>{
+  if(recognition) recognition.stop();
+  speechSynthesis.cancel();
+  face.classList.remove('speaking','listening');
+  statusEl.textContent = 'Остановлено';
+});
+
+addMsg('Мир тебе, чадо. Я слушаю тебя.', 'jesus');
+</script>
+</body>
+</html>
